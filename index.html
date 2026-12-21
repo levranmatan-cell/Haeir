@@ -817,7 +817,9 @@ function houseBlock(k,hx,hz,s){
   SP(3.5,-0.9,1.5,'לשבת על הספה',()=>sitSofa(h));
   SP(-5.6,4.4,1.6,'גלידה מהמקרר',()=>{hold('ic:'+['vanilla','choco','straw','pist','blue'][Math.floor(Math.random()*5)]);say('לקחתי גלידה מהמקרר')});
   SP(6.2,4.4,1.4,'שדרוגים לבית',()=>openShop('hup'),()=>myHome===k);
-  SP(2.4,5.4,1.2,()=>me.lk?'לפתוח את הבית לכולם':'לנעול את הבית',()=>{me.lk=me.lk?0:1;saveMe();toast(me.lk?'הבית נעול. נכנסים רק אתה ומי שיש לו מפתח':'הבית פתוח לכולם')},()=>myHome===k);
+  const dl=()=>friendOpen(k)&1?'לסגור את הדלת':'לפתוח את הדלת לחברים',gl=()=>friendOpen(k)&2?'לסגור את המוסך':'לפתוח את המוסך לחברים',ka=()=>hasAccess(k);
+  SP(2.4,5.4,1.2,dl,()=>toggleOpen(k,1),ka);SP(2.6,8.4,1.3,dl,()=>toggleOpen(k,1),ka);
+  SP(12.5,9.2,1.6,gl,()=>toggleOpen(k,2),ka);SP(12.5,5.4,1.3,gl,()=>toggleOpen(k,2),ka);
   SP(1.2,-2.6,1.2,'לשחק בקונסולה',()=>playMachine(Math.floor(Math.random()*GAMES.length)),has(1));
   SP(18.6,-1.5,1.6,'לקפוץ לבריכה',()=>{P.vy=9;say('ספלאש!')},has(3));
   SP(-0.4,-4.9,1.3,'לנגן בפסנתר',()=>{playMelody();say('מנגן שיר')},has(6));
@@ -851,7 +853,13 @@ function homeData(k){
   return null;
 }
 function homeOwner(k){const d=homeData(k);return d?d.n:''}
-function hasAccess(k){const d=homes[k]&&homes[k].data;if(!d||d.me||!d.lk)return true;return hasKeyFor(d.id,'h')}
+function hasAccess(k){const d=homes[k]&&homes[k].data;if(!d)return false;return hasKeyFor(d.me?me.id:d.id,'h')}
+function friendOpen(k){let f=P.openH&&P.openH.k===k?P.openH.f:0;for(const o of others.values())if(o.oh&&o.oh.k===k)f|=o.oh.f;return f}
+function toggleOpen(k,bit){
+  if(!hasAccess(k)){toast('רק מי שמחזיק את המפתח יכול לפתוח');return}
+  if(!P.openH||P.openH.k!==k)P.openH={k,f:0};P.openH.f^=bit;const on=P.openH.f&bit;if(!P.openH.f)P.openH=null;
+  toast(bit===1?(on?'הדלת פתוחה לחברים. כשתתרחק היא תינעל שוב':'הדלת נעולה'):(on?'המוסך פתוח לחברים':'המוסך סגור'));
+}
 function updateHomeSigns(){
   for(const h of homes){
     const d=homeData(h.k),n=d?d.n:'',mine=myHome===h.k,neon=!!(d&&(d.hu>>10&1)),key=n+'|'+mine+'|'+neon;if(key===h.signKey)continue;h.signKey=key;
@@ -913,23 +921,25 @@ function stepHomes(t,now,dt){
     const inH=P.joined&&Math.abs(lx)<8.2&&Math.abs(lz)<7.2,inG=P.joined&&lx>8&&lx<17.2&&lz>-5.2&&lz<7.4;
     if(inH)inside=h.k;
     h.roof.visible=!inH;h.groof.visible=!inG;
-    const locked=!!(d&&d.lk),acc=hasAccess(h.k);
+    const acc=hasAccess(h.k),fo=friendOpen(h.k);
     const dNear=Math.hypot(lx,lz-6.75)<4;
-    const open=!locked||(acc&&dNear);
-    h.dOpen+=((open?1:0)-h.dOpen)*Math.min(1,dt*6);h.door.position.x=h.hx-3.1*h.dOpen;h.dsol.off=open;
+    const open=!!(fo&1)||((acc||inH)&&dNear);
+    h.dOpen+=((open?1:0)-h.dOpen)*Math.min(1,dt*6);h.door.position.x=h.hx-3.1*h.dOpen;h.dsol.off=open||inH;
+    if(!open&&!inH&&Math.hypot(lx,lz-7.2)<2.2&&now>(h.lockT||0)&&P.joined){h.lockT=now+8000;toast(d&&d.me?'המפתח של הבית לא אצלך! אצל המנעולן אפשר לקנות מנעול חדש':d?'הבית של '+d.n+' נעול. נכנסים רק עם המפתח':'הבית הזה נעול')}
     const gx=h.hx+12.5,gz=h.hz+h.s*6.9;
     const gNear=Math.hypot(P.x-gx,P.z-gz)<7||(P.driving&&Math.hypot(CS.x-gx,CS.z-gz)<11);
-    const gopen=gNear&&acc;
-    h.gOpen+=((gopen?1:0)-h.gOpen)*Math.min(1,dt*3);h.gdoor.position.y=0.3+1.65+3.0*h.gOpen;h.gsol.off=h.gOpen>0.7;
+    const gopen=!!(fo&2)||(gNear&&(acc||inG));
+    h.gOpen+=((gopen?1:0)-h.gOpen)*Math.min(1,dt*3);h.gdoor.position.y=0.3+1.65+3.0*h.gOpen;h.gsol.off=h.gOpen>0.7||inG;
     if(inH){const on=P.pose===2&&P.poseH===h.k;h.tv.color.setHSL((t*0.15+(on?Math.floor(t*2)*0.13:0))%1,0.6,on?0.55:0.35);if(h.bigtv)h.bigtv.color.copy(h.tv.color)}
     if((hu>>4&1)&&!P.driving&&!P.pose&&Math.hypot(P.x-(h.hx+22.5),P.z-(h.hz+h.s*5))<1.9&&P.y<=groundY(P.x,P.z)+0.01)P.vy=14;
     if((hu>>5&1)&&h.disco){h.disco.rotation.y=t;h.dl.forEach((m,i)=>m.color.setHSL((t*0.3+i*0.25)%1,0.9,0.6))}
     if(hu>>2&1)for(const f of h.fish)f.m.position.z=f.z0+Math.sin(t*0.8+f.ph)*0.9;
   }
+  if(P.openH){const oh=homes[P.openH.k];if(!oh||!hasAccess(P.openH.k)||Math.hypot(P.x-oh.hx,P.z-oh.hz)>60){P.openH=null;toast('התרחקת, אז הבית ננעל שוב')}}
   if(inside!==insideHome){
     insideHome=inside;
     if(inside>=0){
-      if(inside===myHome){if(!homeWelcomed){homeWelcomed=true;toast('ברוך הבא הביתה! יש כאן מיטה, ספה עם טלוויזיה, מקרר ומחשב עם שדרוגים לבית',5500)}else toast('הגעת הביתה')}
+      if(inside===myHome){if(!homeWelcomed){homeWelcomed=true;toast('ברוך הבא הביתה! רק מי שמחזיק את המפתח נכנס לכאן. ליד הדלת ובמוסך אפשר לפתוח לחברים',6500)}else toast('הגעת הביתה')}
       else{const n=homeOwner(inside);toast(n?'אתה בבית של '+n:'זה בית פנוי')}
     }
   }
@@ -1238,7 +1248,7 @@ function stepClub(dt,t){
 
 /* ---------- player state ---------- */
 const SPAWN={x:-26,z:-12};
-const P={x:SPAWN.x,z:SPAWN.z,y:0.3,vy:0,r:Math.PI,anim:0,emote:0,emoteT:0,driving:false,shop:null,hold:'',holdT:0,say:'',sayT:0,joined:false,spd:0,pose:0,poseH:-1,sleepT:0};
+const P={x:SPAWN.x,z:SPAWN.z,y:0.3,vy:0,r:Math.PI,anim:0,emote:0,emoteT:0,driving:false,shop:null,hold:'',holdT:0,say:'',sayT:0,joined:false,spd:0,pose:0,poseH:-1,sleepT:0,openH:null};
 const CS={x:-3,z:-20,r:Math.PI,v:0};
 let myChar=null,myCar=null,myPet=null;
 function refreshMyLook(){
@@ -1603,7 +1613,7 @@ const PANELS={
     if(!me.car&&!me.pet)bx.append(el('p',null,'אין לך רכב או חיה למכור.'));
   },
   lock(bx){
-    bx.append(el('p',null,'אם גנבו לך מפתח, מנעול חדש מבטל את המפתח הגנוב. עותק של מפתח אפשר לתת לחבר בטרייד.'));
+    bx.append(el('p',null,'לבית ולמוסך נכנס רק מי שמחזיק את המפתח, גם אתה. אם גנבו לך מפתח, מנעול חדש מבטל את המפתח הגנוב ונותן לך מפתח חדש. עותק של מפתח אפשר לתת לחבר בטרייד.'));
     const g=el('div',{class:'grid'});bx.append(g);
     const fresh=(k,p,msg)=>{if(!spend(p))return;me.kv[k]++;me.bag=me.bag.filter(x=>!(x.t==='key'&&x.o===me.id&&x.k===k));addBag(ownKey(k),true);toast(msg);renderShop()};
     g.append(itemBtn('מנעול חדש לבית',20,()=>fresh('h',20,'יש לך מנעול ומפתח חדשים לבית')));
@@ -1820,7 +1830,7 @@ function applyRemote(o,pr){
   else if(o.car){disposeCar(o.car);o.car=null}
   const pet=Math.round(num(pr.pet,0,0,2));if(pet!==(o.pet?o.pet.t:0)){if(o.pet)scene.remove(o.pet.g);o.pet=pet?makePet(pet):null;if(o.pet){o.pet.x=o.tx;o.pet.z=o.tz}}
   const st=num(pr.st,0,0,1e15);if(st&&st!==o.st){o.st=st;const t=clean(pr.say,60);if(t&&o.seen)setBubble(o.ch,t)}
-  o.id=clean(pr.id,14);o.kv={h:Math.round(num(pr.kv&&pr.kv.h,1,1,1e6)),c:Math.round(num(pr.kv&&pr.kv.c,1,1,1e6))};o.lk=pr.lk?1:0;o.hu=Math.round(num(pr.hu,0,0,4095));o.hw=Math.round(num(pr.hw,-1,-1,9));
+  o.id=clean(pr.id,14);o.kv={h:Math.round(num(pr.kv&&pr.kv.h,1,1,1e6)),c:Math.round(num(pr.kv&&pr.kv.c,1,1,1e6))};o.lk=pr.lk?1:0;o.oh=Array.isArray(pr.oh)?{k:Math.round(num(pr.oh[0],-1,-1,HN-1)),f:Math.round(num(pr.oh[1],0,0,3))}:null;o.hu=Math.round(num(pr.hu,0,0,4095));o.hw=Math.round(num(pr.hw,-1,-1,9));
   o.bg=Array.isArray(pr.bg)?pr.bg.slice(0,24).map(b=>({i:clean(b&&b.i,12),n:clean(b&&b.n,22)})).filter(b=>b.i&&b.n):[];
   o.home=Math.round(num(pr.hm,-1,-1,HN-1));o.jt=num(pr.jt,0,0,1e15);o.pose=Math.round(num(pr.po,0,0,2));
   const gfi=Math.round(num(pr.gf,-1,-1,2));
@@ -1861,7 +1871,7 @@ let lastSent='',lastSendT=0;
 function sendPresence(now){
   if(!net||!P.joined||now-lastSendT<90)return;
   const f=v=>Math.round(v*100)/100;
-  const o={n:me.n,sh:me.sh,pa:me.pa,hat:me.hat,pet:me.pet,h:P.hold,x:f(P.x),z:f(P.z),y:f(P.y),r:f(P.r),e:P.emote,s:P.shop==='gf'?'club':(P.shop&&!SHOPS[P.shop].pv?P.shop:''),d:P.driving?1:0,car:car_()?{t:car_().t,c:car_().c,x:f(CS.x),z:f(CS.z),r:f(CS.r)}:null,say:P.say,st:P.sayT,gf:me.gf,hm:myHome,jt:joinT,po:P.pose||0,id:me.id,kv:me.kv,lk:me.lk,hu:me.up,hw:me.hw,bg:me.bag.slice(0,20).map(it=>({i:it.id,n:itemName(it).slice(0,22)})),ev:liveEvs()};
+  const o={n:me.n,sh:me.sh,pa:me.pa,hat:me.hat,pet:me.pet,h:P.hold,x:f(P.x),z:f(P.z),y:f(P.y),r:f(P.r),e:P.emote,s:P.shop==='gf'?'club':(P.shop&&!SHOPS[P.shop].pv?P.shop:''),d:P.driving?1:0,car:car_()?{t:car_().t,c:car_().c,x:f(CS.x),z:f(CS.z),r:f(CS.r)}:null,say:P.say,st:P.sayT,gf:me.gf,hm:myHome,jt:joinT,po:P.pose||0,oh:P.openH?[P.openH.k,P.openH.f]:null,id:me.id,kv:me.kv,lk:me.lk,hu:me.up,hw:me.hw,bg:me.bag.slice(0,20).map(it=>({i:it.id,n:itemName(it).slice(0,22)})),ev:liveEvs()};
   const j=JSON.stringify(o);if(j===lastSent)return;lastSent=j;lastSendT=now;
   try{net.presence(o,j)}catch(e){}
 }
